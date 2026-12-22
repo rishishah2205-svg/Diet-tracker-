@@ -1,0 +1,84 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>My Diet</title>
+<style>
+:root{--bg:#f3f6f1;--card:#fff;--ink:#17251c;--mut:#65756a;--line:#dde5da;--g:#1f8a4c;--soft:#d9f0df;--warn:#c2571a;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#101712;--card:#18221b;--ink:#eaf2ea;--mut:#98a89c;--line:#2a372e;--g:#4cc57a;--soft:#1f3b29;--warn:#f0945a;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0 auto;max-width:520px;padding:16px;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+section{background:var(--card);border-radius:16px;padding:14px;margin-bottom:12px}h1{font-size:22px}h2{font-size:16px;margin:0 0 10px}
+button,input{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px;min-width:0}button{cursor:pointer}input{width:100%}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}small{color:var(--mut)}
+.bar{height:8px;background:var(--line);border-radius:8px;overflow:hidden;margin:4px 0 10px}.bar i{display:block;height:100%;background:var(--g)}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}.cal button{padding:8px 0}.cal .some{background:var(--soft)}.cal .all{background:var(--g);color:var(--bg)}.cal .sel{outline:2px solid var(--ink)}
+label.meal{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line)}label.meal input{width:24px;height:24px;accent-color:var(--g);flex:none}.done b{text-decoration:line-through;color:var(--mut)}
+.grid{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;margin:6px 0 14px}
+#msg{color:var(--warn)}[hidden]{display:none}
+</style></head><body>
+<h1>My Diet</h1><p id="msg" role="status"></p>
+<section id="auth" hidden><h2>Sign in</h2><form id="f"><p><input id="em" type="email" placeholder="Email" required></p><p><input id="pw" type="password" placeholder="Password (6+ characters)" minlength="6" required></p>
+<button value="in">Sign in</button> <button value="up">Create account</button></form></section>
+<main id="app" hidden>
+<section id="cal"></section><section id="day"></section><section id="stats"></section>
+<section><details id="ed"><summary>Edit my meals and goals</summary><div id="form"></div></details></section>
+<button id="out">Sign out</button></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+const db=supabase.createClient('https://wnjuamkdqvngorjemapb.supabase.co','sb_publishable_cXOfAaywsnAIcTsh9C8qLA_2T9E0fB_');
+const $=id=>document.getElementById(id);
+const K=['kcal','protein','carbs','fat','fiber'],N=['Calories','Protein g','Carbs g','Fat g','Fibre g'];
+const M=(id,name,...v)=>({id,name,...Object.fromEntries(K.map((k,i)=>[k,v[i]]))});
+// carbs, fat and fibre are estimates
+const START=[M('a','Chana-moong-peanut salad',350,16,40,12,10),M('b','Post-gym oats breakfast',1000,36,135,32,14),M('c','Lunch: 3 roti, 150 g sabzi, rice, curd',950,27,145,26,13),M('d','Soya chunks 45 g (dry)',155,24,15,1,6),M('e','Night meal (same as lunch)',950,27,145,26,13)];
+let plan,logs={},iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+let today=iso(new Date()),sel=today,view=new Date();
+const esc=s=>String(s).replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';');
+const fail=e=>{if(e)$('msg').textContent='Not saved or loaded: '+e.message;return e};
+const day=d=>logs[d]||{day:d,meals:plan.meals.map(m=>({...m,done:false})),goals:plan.goals};
+const sum=(ms,k)=>Math.round(ms.filter(m=>m.done).reduce((a,m)=>a+ +m[k],0));
+
+async function load(){
+ const {data:{session}}=await db.auth.getSession();
+ $('auth').hidden=!!session;$('app').hidden=true;if(!session)return;
+ let r=await db.from('user_diet').select().maybeSingle();if(fail(r.error))return;
+ plan=r.data;
+ if(!plan){plan={meals:START,goals:{kcal:3405,protein:130,carbs:480,fat:97,fiber:56}};if(fail((await db.from('user_diet').insert(plan)).error))return}
+ r=await db.from('diet_history').select().order('day',{ascending:false});if(fail(r.error))return;
+ logs=Object.fromEntries(r.data.map(x=>[x.day,x]));
+ $('app').hidden=false;draw();form();
+}
+function draw(){
+ const y=view.getFullYear(),m=view.getMonth();
+ let h=`<div class="row"><button data-m="-1" aria-label="Previous month">‹</button><b>${view.toLocaleString('en-IN',{month:'long',year:'numeric'})}</b><button data-m="1" aria-label="Next month">›</button></div><div class="cal">`+[...'SMTWTFS'].map(d=>`<small>${d}</small>`).join('')+'<span></span>'.repeat(new Date(y,m,1).getDay());
+ for(let i=1;i<=new Date(y,m+1,0).getDate();i++){const d=iso(new Date(y,m,i)),ms=logs[d]?.meals||[],n=ms.filter(x=>x.done).length;
+  h+=`<button data-d="${d}" class="${n?n==ms.length?'all':'some':''} ${d==sel?'sel':''}" ${d>today?'disabled':''}>${i}</button>`}
+ $('cal').innerHTML=h+'</div>';
+ const l=day(sel);
+ $('day').innerHTML=`<h2>${sel==today?'Today':sel}: ${l.meals.filter(x=>x.done).length} of ${l.meals.length} eaten</h2>`+K.map((k,i)=>{const a=sum(l.meals,k),g=+l.goals[k],left=g-a;
+  return `<div class="row"><span>${N[i]} <small>${a} / ${g}</small></span><small>${left>=0?left+' left':-left+' over'}</small></div><div class="bar"><i style="width:${g?Math.min(100,a/g*100):0}%"></i></div>`}).join('')+
+  l.meals.map((x,i)=>`<label class="meal ${x.done?'done':''}"><input type="checkbox" data-i="${i}" ${x.done?'checked':''}><span><b>${esc(x.name)}</b><br><small>${x.kcal} kcal, ${x.protein} g protein</small></span></label>`).join('');
+ const range=(title,from,len)=>{let ds=[];for(let i=0;i<len;i++){const d=new Date(from);d.setDate(d.getDate()+i);const l=logs[iso(d)];if(l&&l.meals.some(x=>x.done))ds.push(l)}
+  const all=ds.flatMap(l=>l.meals),n=ds.length;
+  return `<h2>${title}</h2><p>${n} days logged, ${all.length?Math.round(all.filter(x=>x.done).length/all.length*100):0}% of meals eaten<br><small>Daily average</small></p><div class="grid">`+K.map((k,i)=>`<div><b>${n?Math.round(sum(all,k)/n):0}</b><br><small>${N[i]}</small></div>`).join('')+'</div>'};
+ const t=new Date(sel+'T00:00'),w=new Date(t);w.setDate(t.getDate()-6);
+ $('stats').innerHTML=range('7 days up to '+sel,w,7)+range(view.toLocaleString('en-IN',{month:'long'}),new Date(y,m,1),new Date(y,m+1,0).getDate());
+}
+function form(){
+ const inp=(v,a,t='number')=>`<input ${a} type="${t}" value="${esc(v)}" ${t=='number'?'min="0" step="any"':''}>`;
+ const nums=(o,a)=>'<div class="grid">'+K.map((k,i)=>`<label><small>${N[i]}</small>${inp(o[k],`${a} data-k="${k}"`)}</label>`).join('')+'</div>';
+ $('form').innerHTML='<h2>Daily goals</h2>'+nums(plan.goals,'data-g')+'<h2>Meals</h2>'+plan.meals.map((m,i)=>`<div class="row">${inp(m.name,`data-n="${i}" aria-label="Meal name"`,'text')}<button data-del="${i}">Remove</button></div>`+nums(m,`data-r="${i}"`)).join('')+'<button id="add">Add meal</button> <button id="save">Save plan</button>';
+}
+$('form').oninput=e=>{const {g,r,n,k}=e.target.dataset,v=e.target.value;if(g!=null)plan.goals[k]=+v;else if(r!=null)plan.meals[r][k]=+v;else plan.meals[n].name=v};
+$('form').onclick=async e=>{const b=e.target;
+ if(b.id=='add'){plan.meals.push(M(String(Date.now()),'New meal',0,0,0,0,0));form()}
+ if(b.dataset.del){plan.meals.splice(b.dataset.del,1);form()}
+ if(b.id=='save'){if(fail((await db.from('user_diet').upsert({user_id:plan.user_id,meals:plan.meals,goals:plan.goals,updated_at:new Date()})).error))return;
+  if(logs[today]){const old=logs[today].meals,l={...logs[today],goals:{...plan.goals},meals:plan.meals.map(m=>({...m,done:!!old.find(o=>o.id==m.id)?.done}))};if(fail((await db.from('diet_history').upsert(l)).error))return;logs[today]=l}
+  $('msg').textContent='Plan saved';draw()}};
+$('cal').onclick=e=>{const d=e.target.dataset;if(d.m){view=new Date(view.getFullYear(),view.getMonth()+ +d.m,1);draw()}if(d.d){sel=d.d;draw()}};
+$('day').onchange=async e=>{const l=structuredClone(day(sel));l.meals[e.target.dataset.i].done=e.target.checked;
+ if(!fail((await db.from('diet_history').upsert(l)).error)){logs[sel]=l;$('msg').textContent=''}draw()};
+$('f').onsubmit=async e=>{e.preventDefault();const c={email:$('em').value,password:$('pw').value},up=e.submitter?.value=='up';
+ const {data,error}=await db.auth[up?'signUp':'signInWithPassword'](c);if(fail(error))return;
+ $('msg').textContent=up&&!data.session?'Check your email, tap the confirm link, then come back and sign in.':'';load()};
+$('out').onclick=async()=>{await db.auth.signOut();load()};
+document.onvisibilitychange=()=>{const n=iso(new Date());if(!document.hidden&&n!=today){if(sel==today)sel=n;today=n;view=new Date();load()}};
+load();
+</script></body></html>
